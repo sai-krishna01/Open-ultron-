@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">OpenUltron</string>
+    <string name="nav_hud">HUD</string>
+    <string name="nav_vault">Memory</string>
+    <string name="nav_safety">Safety</string>
+    <string name="nav_settings">Core</string>
+    <string name="hud_subtitle">LOCAL-FIRST NEURAL ASSISTANT</string>
+    <string name="input_placeholder">Speak or command Ultron…</string>
+    <string name="cd_voice_mic">Toggle voice listening</string>
+    <string name="cd_send_command">Send command</string>
+    <string name="cd_pick_photo">Attach screenshot or photo for vision analysis</string>
+    <string name="cd_orb_demo">Preview all neural orb states</string>
+    <string name="cd_toggle_speech">Toggle spoken voice replies</string>
+    <string name="cd_clear_image">Remove attached photo</string>
+    <string name="cd_speak_message">Read reply aloud</string>
+    <string name="cd_delete_item">Delete item</string>
+    <string name="cd_approve_action">Approve pending action</string>
+    <string name="cd_discard_action">Discard pending action</string>
+    <string name="permission_mic_denied">Microphone permission is needed for hands-free voice. You can still type or grant it in Settings.</string>
+    <string name="approval_gate_title">APPROVAL GATE HELD</string>
+    <string name="approval_gate_hint">Say "yes" or tap Approve to execute. Say "cancel" to discard.</string>
+    <string name="action_approve">Approve</string>
+    <string name="action_discard">Discard</string>
+</resources>

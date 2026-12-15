@@ -1,0 +1,6 @@
+{
+  "name": "OpenUltron",
+  "description": "Local-first holographic voice AI assistant inspired by OpenUltron, featuring an animated neural orb HUD, hands-free speech, fast-path device commands, privacy redaction, approval-gated actions, and Gemini multimodal intelligence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

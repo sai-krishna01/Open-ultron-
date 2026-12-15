@@ -7,19 +7,25 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ActiveBrainConfig
 import com.example.data.ApprovalActionType
 import com.example.data.AuditLogEntity
+import com.example.data.BrainProvider
 import com.example.data.ChatMessageEntity
+import com.example.data.CustomBrainProfile
 import com.example.data.MemoryFactEntity
 import com.example.data.OrbState
 import com.example.data.OrbStyle
 import com.example.data.PendingApprovalAction
 import com.example.data.ReminderEntity
 import com.example.data.ReplyStyle
+import com.example.data.SecureBrainVault
 import com.example.data.UltronDatabase
 import com.example.data.UltronRepository
 import com.example.data.UltronSettings
 import com.example.ui.theme.UltronAccent
+import com.example.ultron.ai.BrainTestResult
+import com.example.ultron.ai.CustomBrainClient
 import com.example.ultron.ai.UltronBrain
 import com.example.ultron.engine.FastPathEngine
 import com.example.ultron.engine.FastPathResult
@@ -58,15 +64,20 @@ data class UltronUiState(
     val memories: List<MemoryFactEntity> = emptyList(),
     val reminders: List<ReminderEntity> = emptyList(),
     val auditLogs: List<AuditLogEntity> = emptyList(),
-    val settings: UltronSettings = UltronSettings()
+    val settings: UltronSettings = UltronSettings(),
+    val brainConfig: ActiveBrainConfig = ActiveBrainConfig(),
+    val isTestingBrain: Boolean = false,
+    val brainTestResult: BrainTestResult? = null
 )
 
 class UltronViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val database = UltronDatabase.getInstance(appContext)
     private val repository = UltronRepository(appContext, database.ultronDao())
+    private val brainVault = SecureBrainVault(appContext)
     private val fastPath = FastPathEngine(appContext, repository)
     private val brain = UltronBrain()
+    private val customBrainClient = CustomBrainClient()
 
     private val _orbState = MutableStateFlow(OrbState.IDLE)
     private val _rmsLevel = MutableStateFlow(0f)
@@ -81,6 +92,8 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
     private val _totalRedacted = MutableStateFlow(0)
     private val _lastLatencyMs = MutableStateFlow(0L)
     private val _lastRouteLabel = MutableStateFlow("STANDBY")
+    private val _isTestingBrain = MutableStateFlow(false)
+    private val _brainTestResult = MutableStateFlow<BrainTestResult?>(null)
 
     private var activeCommandJob: Job? = null
     private var orbDemoJob: Job? = null
@@ -189,11 +202,26 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         val settings: UltronSettings
     )
 
+    private data class BrainSignals(
+        val config: ActiveBrainConfig,
+        val isTesting: Boolean,
+        val testResult: BrainTestResult?
+    )
+
+    private val brainSignalsFlow = combine(
+        brainVault.activeBrain,
+        _isTestingBrain,
+        _brainTestResult
+    ) { cfg, testing, result ->
+        BrainSignals(cfg, testing, result)
+    }
+
     val uiState: StateFlow<UltronUiState> = combine(
         coreSignalsFlow,
         metaSignalsFlow,
-        persistedFlow
-    ) { core, meta, persisted ->
+        persistedFlow,
+        brainSignalsFlow
+    ) { core, meta, persisted, brainSignals ->
         UltronUiState(
             orbState = core.orbState,
             rmsLevel = core.rmsLevel,
@@ -212,7 +240,10 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             memories = persisted.memories,
             reminders = persisted.reminders,
             auditLogs = persisted.auditLogs,
-            settings = persisted.settings
+            settings = persisted.settings,
+            brainConfig = brainSignals.config,
+            isTestingBrain = brainSignals.isTesting,
+            brainTestResult = brainSignals.testResult
         )
     }.stateIn(
         scope = viewModelScope,
@@ -454,9 +485,14 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
-            // Route to Firebase AI Logic cloud brain (gemini-4-hydrogen -> gemini-3.5-flash-lite failover)
+            // Route to active brain: Custom OpenAI-compatible Brain OR Built-in Firebase AI Logic
+            val activeBrain = brainVault.activeBrain.value
+            val useCustomProvider = activeBrain.provider != BrainProvider.FIREBASE_GEMINI
             _orbState.value = OrbState.THINKING
-            _activeToolLabel.value = if (imageUri != null) "VISION PIPELINE" else "NEURAL CORE"
+            _activeToolLabel.value = when {
+                imageUri != null -> "${activeBrain.provider.shortBadge} · VISION"
+                else -> activeBrain.profileName.uppercase()
+            }
             _streamingReply.value = ""
 
             try {
@@ -470,16 +506,57 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
                 val historySnapshot = uiState.value.messages
                 val memoriesSnapshot = repository.getRecentMemories()
 
-                val streamResult = brain.streamReply(
-                    sanitizedPrompt = displayPrompt,
-                    historyMessages = historySnapshot,
-                    memories = memoriesSnapshot,
-                    settings = settings,
-                    attachedBitmap = bitmap,
-                    onDelta = { partial ->
-                        _streamingReply.value = UltronSafetyGuard.cleanForSpeech(partial, settings.creatorName)
+                val streamResult = if (useCustomProvider) {
+                    val customKey = brainVault.getDecryptedActiveApiKey()
+                    try {
+                        customBrainClient.streamReply(
+                            config = activeBrain,
+                            apiKey = customKey,
+                            sanitizedPrompt = displayPrompt,
+                            historyMessages = historySnapshot,
+                            memories = memoriesSnapshot,
+                            settings = settings,
+                            attachedBitmap = bitmap,
+                            onDelta = { partial ->
+                                _streamingReply.value = UltronSafetyGuard.cleanForSpeech(partial, settings.creatorName)
+                            }
+                        )
+                    } catch (customError: Exception) {
+                        if (customError is CancellationException) throw customError
+                        if (activeBrain.fallbackToBuiltInGemini) {
+                            Log.w(TAG, "Custom brain ${activeBrain.provider.name} failed; falling back to Built-in Gemini", customError)
+                            _statusBanner.value = "${activeBrain.provider.shortBadge} unavailable (${customError.localizedMessage?.take(60)}); fell back to Built-in Gemini."
+                            _streamingReply.value = ""
+                            brain.streamReply(
+                                sanitizedPrompt = displayPrompt,
+                                historyMessages = historySnapshot,
+                                memories = memoriesSnapshot,
+                                settings = settings,
+                                attachedBitmap = bitmap,
+                                customPersonaOverride = activeBrain.customSystemPrompt,
+                                temperature = activeBrain.temperature,
+                                onDelta = { partial ->
+                                    _streamingReply.value = UltronSafetyGuard.cleanForSpeech(partial, settings.creatorName)
+                                }
+                            )
+                        } else {
+                            throw customError
+                        }
                     }
-                )
+                } else {
+                    brain.streamReply(
+                        sanitizedPrompt = displayPrompt,
+                        historyMessages = historySnapshot,
+                        memories = memoriesSnapshot,
+                        settings = settings,
+                        attachedBitmap = bitmap,
+                        customPersonaOverride = activeBrain.customSystemPrompt,
+                        temperature = activeBrain.temperature,
+                        onDelta = { partial ->
+                            _streamingReply.value = UltronSafetyGuard.cleanForSpeech(partial, settings.creatorName)
+                        }
+                    )
+                }
 
                 val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                 val finalClean = UltronSafetyGuard.cleanForSpeech(streamResult.text, settings.creatorName)
@@ -677,6 +754,117 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setBargeIn(enabled: Boolean) = viewModelScope.launch {
         repository.updateSettings { it.copy(bargeInEnabled = enabled) }
+    }
+
+    // Custom Brain Studio actions
+    fun selectBrainProviderPreset(provider: BrainProvider) {
+        _brainTestResult.value = null
+        brainVault.selectProviderPreset(provider)
+    }
+
+    fun applyBrainConfig(
+        provider: BrainProvider,
+        profileName: String,
+        baseUrl: String,
+        modelId: String,
+        customSystemPrompt: String,
+        temperature: Float,
+        fallbackToBuiltIn: Boolean,
+        apiKeyInput: String
+    ) {
+        _brainTestResult.value = null
+        brainVault.updateActiveBrain(
+            provider = provider,
+            profileName = profileName,
+            baseUrl = baseUrl,
+            modelId = modelId,
+            customSystemPrompt = customSystemPrompt,
+            temperature = temperature,
+            fallbackToBuiltIn = fallbackToBuiltIn,
+            newApiKey = apiKeyInput.takeIf { it.isNotBlank() }
+        )
+        _statusBanner.value = "Active brain switched to ${profileName.ifBlank { provider.displayName }}."
+        viewModelScope.launch {
+            repository.logAction(
+                channel = "BRAIN",
+                tool = provider.name,
+                summary = "Activated brain \"${profileName.ifBlank { provider.displayName }}\" (${modelId.ifBlank { provider.defaultModel }})",
+                outcome = "OK"
+            )
+        }
+    }
+
+    fun saveNamedBrainProfile(
+        name: String,
+        provider: BrainProvider,
+        baseUrl: String,
+        modelId: String,
+        customSystemPrompt: String,
+        temperature: Float,
+        apiKeyInput: String
+    ) {
+        _brainTestResult.value = null
+        val saved = brainVault.saveAsNamedProfile(
+            name = name,
+            provider = provider,
+            baseUrl = baseUrl,
+            modelId = modelId,
+            customSystemPrompt = customSystemPrompt,
+            temperature = temperature,
+            apiKeyInput = apiKeyInput
+        )
+        _statusBanner.value = "Saved custom brain profile \"${saved.name}\"."
+        viewModelScope.launch {
+            repository.logAction(
+                channel = "BRAIN",
+                tool = "profile_save",
+                summary = "Saved custom brain \"${saved.name}\" (${saved.provider.shortBadge})",
+                outcome = "OK"
+            )
+        }
+    }
+
+    fun activateBrainProfile(profile: CustomBrainProfile) {
+        _brainTestResult.value = null
+        brainVault.activateProfile(profile)
+        _statusBanner.value = "Switched to custom brain \"${profile.name}\"."
+    }
+
+    fun deleteBrainProfile(profileId: String) {
+        brainVault.deleteProfile(profileId)
+    }
+
+    fun clearActiveBrainApiKey() {
+        brainVault.clearActiveApiKey()
+        _brainTestResult.value = null
+        _statusBanner.value = "Stored API key removed from device Keystore."
+    }
+
+    fun testBrainConnection(
+        provider: BrainProvider,
+        baseUrl: String,
+        modelId: String,
+        apiKeyInput: String
+    ) {
+        viewModelScope.launch {
+            _isTestingBrain.value = true
+            _brainTestResult.value = null
+            val keyToUse = apiKeyInput.trim().ifEmpty { brainVault.getDecryptedActiveApiKey() }
+            val probeConfig = brainVault.activeBrain.value.copy(
+                provider = provider,
+                baseUrl = baseUrl.trim(),
+                modelId = modelId.trim().ifEmpty { provider.defaultModel }
+            )
+            val result = customBrainClient.testConnection(probeConfig, keyToUse)
+            _brainTestResult.value = result
+            _isTestingBrain.value = false
+            repository.logAction(
+                channel = "BRAIN",
+                tool = "connection_test",
+                summary = "${provider.shortBadge}: ${result.message}",
+                outcome = if (result.success) "OK" else "ERROR"
+            )
+        }
     }
 
     private suspend fun decodeScaledBitmap(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {

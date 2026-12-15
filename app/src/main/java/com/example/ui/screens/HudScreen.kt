@@ -116,6 +116,7 @@ fun HudScreen(
     onToggleOrbDemo: () -> Unit,
     onSpeakMessage: (String) -> Unit,
     onDismissBanner: () -> Unit,
+    onOpenBrain: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalUltronAccent.current
@@ -154,7 +155,8 @@ fun HudScreen(
             HudTelemetryHeader(
                 uiState = uiState,
                 onToggleAutoSpeak = { onToggleAutoSpeak(!uiState.settings.autoSpeak) },
-                onToggleOrbDemo = onToggleOrbDemo
+                onToggleOrbDemo = onToggleOrbDemo,
+                onOpenBrain = onOpenBrain
             )
 
             // Scrollable Orb + Approval Gate + Live Transcript
@@ -385,7 +387,8 @@ fun HudScreen(
 private fun HudTelemetryHeader(
     uiState: UltronUiState,
     onToggleAutoSpeak: () -> Unit,
-    onToggleOrbDemo: () -> Unit
+    onToggleOrbDemo: () -> Unit,
+    onOpenBrain: () -> Unit
 ) {
     val accent = LocalUltronAccent.current
     Row(
@@ -393,14 +396,34 @@ private fun HudTelemetryHeader(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "OPEN ULTRON",
-                style = MaterialTheme.typography.headlineSmall,
-                color = HudTextPrimary
-            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "OPEN ULTRON",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = HudTextPrimary
+                )
+                Surface(
+                    onClick = onOpenBrain,
+                    shape = RoundedCornerShape(50),
+                    color = accent.container,
+                    border = BorderStroke(1.dp, accent.primary.copy(alpha = 0.45f)),
+                    modifier = Modifier.testTag("hud_active_brain_pill")
+                ) {
+                    Text(
+                        text = uiState.brainConfig.provider.shortBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent.secondary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(top = 2.dp)
             ) {
                 Box(
                     modifier = Modifier

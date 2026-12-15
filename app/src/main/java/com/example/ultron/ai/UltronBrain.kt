@@ -60,10 +60,14 @@ class UltronBrain {
     private fun createModel(
         modelName: String,
         level: ThinkingLevel,
-        systemPrompt: String
+        systemPrompt: String,
+        temperature: Float? = null
     ): GenerativeModel = Firebase.ai.generativeModel(
         modelName = modelName,
         generationConfig = generationConfig {
+            if (temperature != null) {
+                this.temperature = temperature.coerceIn(0f, 1.5f)
+            }
             thinkingConfig = thinkingConfig {
                 thinkingLevel = level
             }
@@ -72,16 +76,17 @@ class UltronBrain {
     )
 
     private val defaultPrimary by lazy {
-        createModel(PRIMARY_MODEL, ThinkingLevel.LOW, buildSystemPrompt(UltronSettings(), emptyList()))
+        createModel(PRIMARY_MODEL, ThinkingLevel.LOW, buildSystemPrompt(UltronSettings(), emptyList(), ""))
     }
 
     private val defaultFallback by lazy {
-        createModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, buildSystemPrompt(UltronSettings(), emptyList()))
+        createModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, buildSystemPrompt(UltronSettings(), emptyList(), ""))
     }
 
     private fun buildSystemPrompt(
         settings: UltronSettings,
-        memories: List<MemoryFactEntity>
+        memories: List<MemoryFactEntity>,
+        customPersonaOverride: String
     ): String {
         val lengthInstruction = when (settings.replyStyle) {
             ReplyStyle.SHORT -> "Reply in one to three crisp spoken sentences."
@@ -103,10 +108,12 @@ class UltronBrain {
         } else {
             ""
         }
+        val basePersona = customPersonaOverride.trim().ifEmpty {
+            "Your name is Ultron: a calm, confident, precise, and highly capable personal AI assistant speaking through a holographic HUD. If asked who you are or who made you, say: I am Ultron, an Artificial Intelligence created by your creator."
+        }
         val now = SimpleDateFormat("EEEE, MMM d, yyyy h:mm a", Locale.getDefault()).format(Date())
         return buildString {
-            append("Your name is Ultron: a calm, confident, precise, and highly capable personal AI assistant speaking through a holographic HUD. ")
-            append("If asked who you are or who made you, say: I am Ultron, an Artificial Intelligence created by your creator. ")
+            append("$basePersona ")
             append("$languageInstruction $lengthInstruction Never use markdown bullet lists, asterisks, code fences, or emoji unless analyzing code. ")
             append("$addressLine ")
             append("If any sensitive item was redacted as [hidden] by the local privacy shield, acknowledge it respectfully without asking for the secret back. ")
@@ -153,18 +160,22 @@ class UltronBrain {
         memories: List<MemoryFactEntity>,
         settings: UltronSettings,
         attachedBitmap: Bitmap? = null,
+        customPersonaOverride: String = "",
+        temperature: Float? = null,
         onDelta: (String) -> Unit
     ): BrainStreamResult {
-        val sysPrompt = buildSystemPrompt(settings, memories)
-        val primary = if (memories.isEmpty() && settings == UltronSettings()) {
+        val sysPrompt = buildSystemPrompt(settings, memories, customPersonaOverride)
+        val useDefaults = memories.isEmpty() && settings == UltronSettings() &&
+            customPersonaOverride.isBlank() && temperature == null
+        val primary = if (useDefaults) {
             defaultPrimary
         } else {
-            createModel(PRIMARY_MODEL, ThinkingLevel.LOW, sysPrompt)
+            createModel(PRIMARY_MODEL, ThinkingLevel.LOW, sysPrompt, temperature)
         }
-        val fallback = if (memories.isEmpty() && settings == UltronSettings()) {
+        val fallback = if (useDefaults) {
             defaultFallback
         } else {
-            createModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, sysPrompt)
+            createModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, sysPrompt, temperature)
         }
 
         return runWithFallback(primary, fallback) { model, label ->

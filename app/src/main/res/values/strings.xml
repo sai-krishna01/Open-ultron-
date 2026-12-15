@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">OpenUltron</string>
     <string name="nav_hud">HUD</string>
+    <string name="nav_brain">Brain</string>
     <string name="nav_vault">Memory</string>
     <string name="nav_safety">Safety</string>
     <string name="nav_settings">Core</string>

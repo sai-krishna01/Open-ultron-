@@ -22,10 +22,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Tune
@@ -57,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.configureAppCheck
 import com.example.ui.UltronViewModel
+import com.example.ui.screens.BrainScreen
 import com.example.ui.screens.HudScreen
 import com.example.ui.screens.SafetyLogScreen
 import com.example.ui.screens.SettingsScreen
@@ -73,6 +76,7 @@ enum class UltronDestination(
     val unselectedIcon: ImageVector
 ) {
     HUD("hud", R.string.nav_hud, Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq),
+    BRAIN("brain", R.string.nav_brain, Icons.Filled.Memory, Icons.Outlined.Memory),
     VAULT("vault", R.string.nav_vault, Icons.Filled.Psychology, Icons.Outlined.Psychology),
     SAFETY("safety", R.string.nav_safety, Icons.Filled.Shield, Icons.Outlined.Shield),
     SETTINGS("settings", R.string.nav_settings, Icons.Filled.Tune, Icons.Outlined.Tune)
@@ -243,6 +247,26 @@ private fun OpenUltronMainShell(viewModel: UltronViewModel) {
                             onToggleOrbDemo = { viewModel.toggleOrbDemoTour() },
                             onSpeakMessage = { viewModel.speakMessage(it) },
                             onDismissBanner = { viewModel.dismissBanner() },
+                            onOpenBrain = { currentTab = UltronDestination.BRAIN },
+                            modifier = contentModifier
+                        )
+                        UltronDestination.BRAIN -> BrainScreen(
+                            brainConfig = uiState.brainConfig,
+                            isTestingBrain = uiState.isTestingBrain,
+                            testResult = uiState.brainTestResult,
+                            onSelectProviderPreset = { viewModel.selectBrainProviderPreset(it) },
+                            onApplyBrainConfig = { provider, name, url, model, sysPrompt, temp, fallback, key ->
+                                viewModel.applyBrainConfig(provider, name, url, model, sysPrompt, temp, fallback, key)
+                            },
+                            onSaveNamedProfile = { name, provider, url, model, sysPrompt, temp, key ->
+                                viewModel.saveNamedBrainProfile(name, provider, url, model, sysPrompt, temp, key)
+                            },
+                            onActivateProfile = { viewModel.activateBrainProfile(it) },
+                            onDeleteProfile = { viewModel.deleteBrainProfile(it) },
+                            onClearApiKey = { viewModel.clearActiveBrainApiKey() },
+                            onTestConnection = { provider, url, model, key ->
+                                viewModel.testBrainConnection(provider, url, model, key)
+                            },
                             modifier = contentModifier
                         )
                         UltronDestination.VAULT -> VaultScreen(

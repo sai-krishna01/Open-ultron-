@@ -23,12 +23,13 @@ private const val MIC_RELEASE_DELAY_MS = 220L
 class UltronVoiceController(
     private val context: Context,
     private val onListeningChanged: (Boolean) -> Unit,
-    private val onRmsChanged: (Float) -> Unit,
+    onRmsChanged: (Float) -> Unit,
     private val onPartialResult: (String) -> Unit,
     private val onFinalResult: (String) -> Unit,
     private val onSpeechError: (message: String, suggestPopupFallback: Boolean) -> Unit,
     private val onSpeakingChanged: (Boolean) -> Unit
 ) {
+    private val notifyRmsLevel = onRmsChanged
     private val mainHandler = Handler(Looper.getMainLooper())
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
@@ -140,19 +141,19 @@ class UltronVoiceController(
 
                 override fun onRmsChanged(rmsdB: Float) {
                     val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-                    onRmsChanged(normalized)
+                    notifyRmsLevel(normalized)
                 }
 
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
 
                 override fun onEndOfSpeech() {
-                    onRmsChanged(0f)
+                    notifyRmsLevel(0f)
                 }
 
                 override fun onError(error: Int) {
                     isListeningNow = false
                     onListeningChanged(false)
-                    onRmsChanged(0f)
+                    notifyRmsLevel(0f)
                     releaseRecognizerInternal()
 
                     // If on-device SODA failed, automatically fall back once to standard recognizer
@@ -203,7 +204,7 @@ class UltronVoiceController(
                 override fun onResults(results: Bundle?) {
                     isListeningNow = false
                     onListeningChanged(false)
-                    onRmsChanged(0f)
+                    notifyRmsLevel(0f)
                     releaseRecognizerInternal()
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val best = matches?.firstOrNull()?.trim().orEmpty()
@@ -273,7 +274,7 @@ class UltronVoiceController(
                 isListeningNow = false
                 releaseRecognizerInternal()
                 onListeningChanged(false)
-                onRmsChanged(0f)
+                notifyRmsLevel(0f)
             }
         }
     }
@@ -300,7 +301,7 @@ class UltronVoiceController(
                     isListeningNow = false
                     releaseRecognizerInternal()
                     onListeningChanged(false)
-                    onRmsChanged(0f)
+                    notifyRmsLevel(0f)
                 }
                 val engine = tts ?: return@post
                 val locale = Locale.forLanguageTag(settings.languageTag)

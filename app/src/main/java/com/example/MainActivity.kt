@@ -1,8 +1,10 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -11,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -55,6 +58,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.configureAppCheck
@@ -117,6 +123,19 @@ private fun OpenUltronMainShell(viewModel: UltronViewModel) {
         currentTab = UltronDestination.HUD
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                viewModel.releaseMicOnPause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -124,6 +143,28 @@ private fun OpenUltronMainShell(viewModel: UltronViewModel) {
             viewModel.startVoiceListening()
         } else {
             viewModel.showStatusBanner(context.getString(R.string.permission_mic_denied))
+        }
+    }
+
+    val systemVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotEmpty()) {
+                viewModel.dismissBanner()
+                viewModel.submitCommand(spoken, fromVoice = true)
+            }
+        }
+    }
+
+    val launchVoicePopup: () -> Unit = {
+        try {
+            viewModel.releaseMicOnPause()
+            systemVoiceLauncher.launch(viewModel.buildSystemVoicePopupIntent())
+        } catch (_: Exception) {
+            viewModel.showStatusBanner("System voice dialog is unavailable on this device.")
         }
     }
 
@@ -248,6 +289,7 @@ private fun OpenUltronMainShell(viewModel: UltronViewModel) {
                             onSpeakMessage = { viewModel.speakMessage(it) },
                             onDismissBanner = { viewModel.dismissBanner() },
                             onOpenBrain = { currentTab = UltronDestination.BRAIN },
+                            onLaunchVoicePopup = launchVoicePopup,
                             modifier = contentModifier
                         )
                         UltronDestination.BRAIN -> BrainScreen(

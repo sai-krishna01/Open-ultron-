@@ -117,6 +117,7 @@ fun HudScreen(
     onSpeakMessage: (String) -> Unit,
     onDismissBanner: () -> Unit,
     onOpenBrain: () -> Unit,
+    onLaunchVoicePopup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalUltronAccent.current
@@ -276,12 +277,35 @@ fun HudScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = HudTextPrimary,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = HudTextPrimary
+                                    )
+                                    if (uiState.showVoicePopupFallback) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        OutlinedButton(
+                                            onClick = onLaunchVoicePopup,
+                                            border = BorderStroke(1.dp, accent.primary),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                            modifier = Modifier.testTag("voice_popup_fallback_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Mic,
+                                                contentDescription = null,
+                                                tint = accent.secondary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Use Voice Popup",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = accent.secondary
+                                            )
+                                        }
+                                    }
+                                }
                                 IconButton(
                                     onClick = onDismissBanner,
                                     modifier = Modifier.size(32.dp)

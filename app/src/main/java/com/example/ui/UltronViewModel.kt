@@ -67,7 +67,8 @@ data class UltronUiState(
     val settings: UltronSettings = UltronSettings(),
     val brainConfig: ActiveBrainConfig = ActiveBrainConfig(),
     val isTestingBrain: Boolean = false,
-    val brainTestResult: BrainTestResult? = null
+    val brainTestResult: BrainTestResult? = null,
+    val showVoicePopupFallback: Boolean = false
 )
 
 class UltronViewModel(application: Application) : AndroidViewModel(application) {
@@ -94,6 +95,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
     private val _lastRouteLabel = MutableStateFlow("STANDBY")
     private val _isTestingBrain = MutableStateFlow(false)
     private val _brainTestResult = MutableStateFlow<BrainTestResult?>(null)
+    private val _showVoicePopupFallback = MutableStateFlow(false)
 
     private var activeCommandJob: Job? = null
     private var orbDemoJob: Job? = null
@@ -104,6 +106,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             if (listening) {
                 cancelOrbDemo()
                 _errorMessage.value = null
+                _showVoicePopupFallback.value = false
                 _orbState.value = OrbState.LISTENING
                 _liveCaption.value = "Listening…"
             } else if (_orbState.value == OrbState.LISTENING) {
@@ -117,11 +120,13 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             _liveCaption.value = partial
         },
         onFinalResult = { spoken ->
+            _showVoicePopupFallback.value = false
             _liveCaption.value = spoken
             submitCommand(spoken, fromVoice = true)
         },
-        onSpeechError = { err ->
+        onSpeechError = { err, suggestPopup ->
             _statusBanner.value = err
+            _showVoicePopupFallback.value = suggestPopup
             if (_orbState.value == OrbState.LISTENING) {
                 _orbState.value = if (_pendingApproval.value != null) OrbState.APPROVAL_PENDING else OrbState.IDLE
             }
@@ -205,15 +210,17 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
     private data class BrainSignals(
         val config: ActiveBrainConfig,
         val isTesting: Boolean,
-        val testResult: BrainTestResult?
+        val testResult: BrainTestResult?,
+        val showVoicePopupFallback: Boolean
     )
 
     private val brainSignalsFlow = combine(
         brainVault.activeBrain,
         _isTestingBrain,
-        _brainTestResult
-    ) { cfg, testing, result ->
-        BrainSignals(cfg, testing, result)
+        _brainTestResult,
+        _showVoicePopupFallback
+    ) { cfg, testing, result, popupFallback ->
+        BrainSignals(cfg, testing, result, popupFallback)
     }
 
     val uiState: StateFlow<UltronUiState> = combine(
@@ -243,7 +250,8 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             settings = persisted.settings,
             brainConfig = brainSignals.config,
             isTestingBrain = brainSignals.isTesting,
-            brainTestResult = brainSignals.testResult
+            brainTestResult = brainSignals.testResult,
+            showVoicePopupFallback = brainSignals.showVoicePopupFallback
         )
     }.stateIn(
         scope = viewModelScope,
@@ -279,7 +287,15 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
 
     fun startVoiceListening() {
         cancelOrbDemo()
+        _showVoicePopupFallback.value = false
         voiceController.startListening(uiState.value.settings.languageTag)
+    }
+
+    fun buildSystemVoicePopupIntent() =
+        voiceController.buildSystemVoiceDialogIntent(uiState.value.settings.languageTag)
+
+    fun releaseMicOnPause() {
+        voiceController.stopListening()
     }
 
     fun stopVoiceOutput() {
@@ -296,6 +312,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
     fun dismissBanner() {
         _statusBanner.value = null
         _errorMessage.value = null
+        _showVoicePopupFallback.value = false
     }
 
     fun showStatusBanner(message: String) {

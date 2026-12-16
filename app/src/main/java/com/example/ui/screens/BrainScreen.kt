@@ -91,6 +91,7 @@ private val PERSONA_PRESETS = listOf(
 @Composable
 fun BrainScreen(
     brainConfig: ActiveBrainConfig,
+    isBuiltInFirebaseAvailable: Boolean,
     isTestingBrain: Boolean,
     testResult: BrainTestResult?,
     onSelectProviderPreset: (BrainProvider) -> Unit,
@@ -201,9 +202,11 @@ fun BrainScreen(
                                 color = accent.secondary
                             )
                         }
+                        val builtInReady = brainConfig.provider == BrainProvider.FIREBASE_GEMINI && isBuiltInFirebaseAvailable
+                        val isConfiguredSuccess = builtInReady || brainConfig.hasStoredKey
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (brainConfig.provider == BrainProvider.FIREBASE_GEMINI || brainConfig.hasStoredKey) {
+                            color = if (isConfiguredSuccess) {
                                 StatusSuccessContainer
                             } else {
                                 StatusAmberContainer
@@ -211,13 +214,14 @@ fun BrainScreen(
                         ) {
                             Text(
                                 text = when {
-                                    brainConfig.provider == BrainProvider.FIREBASE_GEMINI -> "KEYLESS READY"
+                                    builtInReady -> "KEYLESS READY"
+                                    brainConfig.provider == BrainProvider.FIREBASE_GEMINI -> "REQUIRES CONFIG"
                                     brainConfig.hasStoredKey -> "KEY ENCRYPTED"
                                     !brainConfig.provider.requiresApiKey -> "LOCAL / NO KEY"
                                     else -> "KEY NEEDED"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (brainConfig.provider == BrainProvider.FIREBASE_GEMINI || brainConfig.hasStoredKey) {
+                                color = if (isConfiguredSuccess) {
                                     StatusSuccess
                                 } else {
                                     StatusAmber
@@ -305,6 +309,21 @@ fun BrainScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = HudTextSecondary
                     )
+                    if (selectedProvider == BrainProvider.FIREBASE_GEMINI && !isBuiltInFirebaseAvailable) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = StatusAmberContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Built-in Gemini isn't bundled in this APK build (missing google-services.json). Select Groq Cloud (Free), OpenRouter (:free), NVIDIA NIM (Free), Cerebras (Free), or Gemini Custom Key above and paste a free API key.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StatusAmber,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -540,7 +559,11 @@ fun BrainScreen(
                                     color = HudTextPrimary
                                 )
                                 Text(
-                                    text = "If a free API key hits rate limits or times out, seamlessly route to Built-in Gemini",
+                                    text = if (isBuiltInFirebaseAvailable) {
+                                        "If a free API key hits rate limits or times out, seamlessly route to Built-in Gemini"
+                                    } else {
+                                        "Built-in Gemini is not bundled in this APK build (keep this ready for Firebase-configured builds)"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = HudTextSecondary
                                 )

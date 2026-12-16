@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GppGood
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
@@ -300,6 +301,28 @@ fun HudScreen(
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
                                                 text = "Use Voice Popup",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = accent.secondary
+                                            )
+                                        }
+                                    }
+                                    if (uiState.suggestBrainSetup) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        OutlinedButton(
+                                            onClick = onOpenBrain,
+                                            border = BorderStroke(1.dp, accent.primary),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                            modifier = Modifier.testTag("setup_brain_fallback_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Key,
+                                                contentDescription = null,
+                                                tint = accent.secondary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Setup Free Brain Key",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = accent.secondary
                                             )

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.isFirebaseInitialized
 import com.example.data.ActiveBrainConfig
 import com.example.data.ApprovalActionType
 import com.example.data.AuditLogEntity
@@ -68,7 +69,9 @@ data class UltronUiState(
     val brainConfig: ActiveBrainConfig = ActiveBrainConfig(),
     val isTestingBrain: Boolean = false,
     val brainTestResult: BrainTestResult? = null,
-    val showVoicePopupFallback: Boolean = false
+    val showVoicePopupFallback: Boolean = false,
+    val isBuiltInFirebaseAvailable: Boolean = true,
+    val suggestBrainSetup: Boolean = false
 )
 
 class UltronViewModel(application: Application) : AndroidViewModel(application) {
@@ -96,9 +99,18 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
     private val _isTestingBrain = MutableStateFlow(false)
     private val _brainTestResult = MutableStateFlow<BrainTestResult?>(null)
     private val _showVoicePopupFallback = MutableStateFlow(false)
+    private val _isBuiltInFirebaseAvailable = MutableStateFlow(isFirebaseInitialized(appContext))
+    private val _suggestBrainSetup = MutableStateFlow(false)
 
     private var activeCommandJob: Job? = null
     private var orbDemoJob: Job? = null
+
+    init {
+        if (!_isBuiltInFirebaseAvailable.value && brainVault.activeBrain.value.provider == BrainProvider.FIREBASE_GEMINI) {
+            _suggestBrainSetup.value = true
+            _statusBanner.value = "Built-in Gemini isn't bundled in this APK build. Local commands work now, or tap Setup Free Brain Key to connect Groq, OpenRouter, NVIDIA NIM, or a Gemini API key."
+        }
+    }
 
     private val voiceController = UltronVoiceController(
         context = appContext,
@@ -211,16 +223,27 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         val config: ActiveBrainConfig,
         val isTesting: Boolean,
         val testResult: BrainTestResult?,
-        val showVoicePopupFallback: Boolean
+        val showVoicePopupFallback: Boolean,
+        val isBuiltInFirebaseAvailable: Boolean,
+        val suggestBrainSetup: Boolean
     )
 
     private val brainSignalsFlow = combine(
-        brainVault.activeBrain,
-        _isTestingBrain,
-        _brainTestResult,
-        _showVoicePopupFallback
-    ) { cfg, testing, result, popupFallback ->
-        BrainSignals(cfg, testing, result, popupFallback)
+        combine(brainVault.activeBrain, _isTestingBrain, _brainTestResult) { a, b, c ->
+            Triple(a, b, c)
+        },
+        combine(_showVoicePopupFallback, _isBuiltInFirebaseAvailable, _suggestBrainSetup) { a, b, c ->
+            Triple(a, b, c)
+        }
+    ) { first, second ->
+        BrainSignals(
+            config = first.first,
+            isTesting = first.second,
+            testResult = first.third,
+            showVoicePopupFallback = second.first,
+            isBuiltInFirebaseAvailable = second.second,
+            suggestBrainSetup = second.third
+        )
     }
 
     val uiState: StateFlow<UltronUiState> = combine(
@@ -251,12 +274,14 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             brainConfig = brainSignals.config,
             isTestingBrain = brainSignals.isTesting,
             brainTestResult = brainSignals.testResult,
-            showVoicePopupFallback = brainSignals.showVoicePopupFallback
+            showVoicePopupFallback = brainSignals.showVoicePopupFallback,
+            isBuiltInFirebaseAvailable = brainSignals.isBuiltInFirebaseAvailable,
+            suggestBrainSetup = brainSignals.suggestBrainSetup
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = UltronUiState()
+        initialValue = UltronUiState(isBuiltInFirebaseAvailable = isFirebaseInitialized(appContext))
     )
 
     fun onOrbPrimaryTap(hasAudioPermission: Boolean, requestAudioPermission: () -> Unit) {
@@ -313,6 +338,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         _statusBanner.value = null
         _errorMessage.value = null
         _showVoicePopupFallback.value = false
+        _suggestBrainSetup.value = false
     }
 
     fun showStatusBanner(message: String) {
@@ -376,6 +402,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         cancelOrbDemo()
         _errorMessage.value = null
         _statusBanner.value = null
+        _suggestBrainSetup.value = false
 
         val settings = uiState.value.settings
         val channel = when {
@@ -505,6 +532,47 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             // Route to active brain: Custom OpenAI-compatible Brain OR Built-in Firebase AI Logic
             val activeBrain = brainVault.activeBrain.value
             val useCustomProvider = activeBrain.provider != BrainProvider.FIREBASE_GEMINI
+            val firebaseReady = isFirebaseInitialized(appContext)
+            _isBuiltInFirebaseAvailable.value = firebaseReady
+
+            if (!useCustomProvider && !firebaseReady) {
+                _attachedImageUri.value = null
+                val lowerPrompt = displayPrompt.lowercase()
+                val isGreetingOrHelp = imageUri == null && (
+                    lowerPrompt.contains("what can you do") ||
+                        lowerPrompt.contains("capabilities") ||
+                        lowerPrompt == "help" ||
+                        lowerPrompt.startsWith("hi") ||
+                        lowerPrompt.startsWith("hello") ||
+                        lowerPrompt.startsWith("hey")
+                    )
+                if (isGreetingOrHelp) {
+                    val honorific = settings.callMe.trim().let { if (it.isNotEmpty()) ", $it" else "" }
+                    val localOverview = "Local neural systems are active$honorific. Right now I can handle time, date, battery, media volume, arithmetic, local memories and reminders, privacy redaction, and approval-gated emails, SMS, calls, or web searches. To unlock cloud AI chat and vision in this APK, tap Setup Free Brain Key and connect a free Groq, OpenRouter, NVIDIA NIM, Cerebras, or Gemini API key."
+                    val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                    _lastLatencyMs.value = elapsed
+                    _lastRouteLabel.value = "LOCAL · CAPABILITIES"
+                    _suggestBrainSetup.value = true
+                    _statusBanner.value = "Cloud AI requires a free Custom Brain key in this APK build."
+                    repository.addMessage(
+                        ChatMessageEntity(
+                            role = "assistant",
+                            content = localOverview,
+                            routeLabel = "LOCAL CAPABILITIES",
+                            latencyMs = elapsed
+                        )
+                    )
+                    repository.logAction(channel, "local_capabilities", displayPrompt, "OK")
+                    finishWithOptionalSpeech(localOverview, settings)
+                } else {
+                    _orbState.value = OrbState.ERROR
+                    _suggestBrainSetup.value = true
+                    _errorMessage.value = "Built-in Gemini isn't configured in this APK build. Tap Setup Free Brain Key below to connect a free Groq, OpenRouter, NVIDIA NIM, Cerebras, or Gemini API key."
+                    repository.logAction(channel, "firebase_ai", "Built-in FirebaseApp not initialized in APK", "ERROR")
+                }
+                return@launch
+            }
+
             _orbState.value = OrbState.THINKING
             _activeToolLabel.value = when {
                 imageUri != null -> "${activeBrain.provider.shortBadge} · VISION"
@@ -540,7 +608,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     } catch (customError: Exception) {
                         if (customError is CancellationException) throw customError
-                        if (activeBrain.fallbackToBuiltInGemini) {
+                        if (activeBrain.fallbackToBuiltInGemini && firebaseReady) {
                             Log.w(TAG, "Custom brain ${activeBrain.provider.name} failed; falling back to Built-in Gemini", customError)
                             _statusBanner.value = "${activeBrain.provider.shortBadge} unavailable (${customError.localizedMessage?.take(60)}); fell back to Built-in Gemini."
                             _streamingReply.value = ""
@@ -800,6 +868,9 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             fallbackToBuiltIn = fallbackToBuiltIn,
             newApiKey = apiKeyInput.takeIf { it.isNotBlank() }
         )
+        _suggestBrainSetup.value = false
+        _errorMessage.value = null
+        _orbState.value = if (_pendingApproval.value != null) OrbState.APPROVAL_PENDING else OrbState.IDLE
         _statusBanner.value = "Active brain switched to ${profileName.ifBlank { provider.displayName }}."
         viewModelScope.launch {
             repository.logAction(

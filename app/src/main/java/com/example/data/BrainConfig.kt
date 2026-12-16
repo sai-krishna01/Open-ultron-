@@ -78,8 +78,8 @@ enum class BrainProvider(
         displayName = "Gemini Custom Key",
         shortBadge = "GEMINI KEY",
         defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-        defaultModel = "gemini-2.5-flash",
-        suggestedModels = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite"),
+        defaultModel = "gemini-3-flash",
+        suggestedModels = listOf("gemini-3-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"),
         keyPrefixHint = "AIza...",
         freeTierHint = "Use your own Google AI Studio free key (aistudio.google.com).",
         requiresApiKey = true

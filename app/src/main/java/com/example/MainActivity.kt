@@ -294,6 +294,7 @@ private fun OpenUltronMainShell(viewModel: UltronViewModel) {
                         )
                         UltronDestination.BRAIN -> BrainScreen(
                             brainConfig = uiState.brainConfig,
+                            isBuiltInFirebaseAvailable = uiState.isBuiltInFirebaseAvailable,
                             isTestingBrain = uiState.isTestingBrain,
                             testResult = uiState.brainTestResult,
                             onSelectProviderPreset = { viewModel.selectBrainProviderPreset(it) },

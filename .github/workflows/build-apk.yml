@@ -42,7 +42,9 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare signing keystore and env
+      - name: Prepare signing keystore, Firebase config, and env
+        env:
+          GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
             base64 -d debug.keystore.base64 > debug.keystore
@@ -56,6 +58,15 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_SECRET" ]; then
+            case "$GOOGLE_SERVICES_JSON_SECRET" in
+              \{*) printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" > app/google-services.json ;;
+              *) printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" | base64 -d > app/google-services.json ;;
+            esac
+            echo "Restored app/google-services.json from repository secret."
+          elif [ ! -f app/google-services.json ]; then
+            echo "::notice::app/google-services.json is not in repo; Built-in Gemini will show Custom Brain Studio setup in this APK."
           fi
           [ -f .env ] || touch .env
 
@@ -85,10 +96,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="latest-apk"
+          NOTES="OpenUltron v1.1.0 direct-install Android APK. Download OpenUltron-android.apk on your Android phone and tap to install. Includes safe Firebase pre-flight checks, Custom Brain Studio free API key presets (Groq, OpenRouter, NVIDIA NIM, Cerebras, Gemini), and voice stability fixes."
           if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "OpenUltron Android APK v1.1.0 (Latest)" --notes "$NOTES" || true
             gh release upload "$TAG" OpenUltron-android.apk --clobber
           else
             gh release create "$TAG" OpenUltron-android.apk \
-              --title "OpenUltron Android APK (Latest)" \
-              --notes "Direct-install Android APK automatically built from this repository. Download OpenUltron-android.apk on your Android phone and tap to install."
+              --title "OpenUltron Android APK v1.1.0 (Latest)" \
+              --notes "$NOTES"
           fi

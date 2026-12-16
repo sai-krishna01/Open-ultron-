@@ -80,8 +80,11 @@ class SecureBrainVault(context: Context) {
         val slotKey = _activeBrain.value.activeProfileId.ifBlank { provider.name }
 
         if (!newApiKey.isNullOrBlank()) {
-            saveApiKeyForSlot(provider.name, newApiKey.trim())
-            saveApiKeyForSlot(slotKey, newApiKey.trim())
+            val sanitizedKey = sanitizeApiKey(newApiKey)
+            if (sanitizedKey.isNotEmpty()) {
+                saveApiKeyForSlot(provider.name, sanitizedKey)
+                saveApiKeyForSlot(slotKey, sanitizedKey)
+            }
         }
 
         prefs.edit()
@@ -128,7 +131,7 @@ class SecureBrainVault(context: Context) {
         apiKeyInput: String
     ): CustomBrainProfile {
         val id = "brain_${UUID.randomUUID().toString().take(8)}"
-        val keyToStore = apiKeyInput.trim().ifEmpty {
+        val keyToStore = sanitizeApiKey(apiKeyInput).ifEmpty {
             resolveActiveApiKey(provider, _activeBrain.value.activeProfileId)
         }
         if (keyToStore.isNotEmpty()) {
@@ -191,6 +194,33 @@ class SecureBrainVault(context: Context) {
         return resolveActiveApiKey(current.provider, current.activeProfileId)
     }
 
+    fun updateModelIfActive(provider: BrainProvider, workingModelId: String) {
+        val cleanModel = workingModelId.trim()
+        if (cleanModel.isEmpty()) return
+        val current = _activeBrain.value
+        if (current.provider == provider && current.modelId != cleanModel) {
+            prefs.edit().putString(K_MODEL_ID, cleanModel).apply()
+            _activeBrain.value = current.copy(modelId = cleanModel)
+        }
+    }
+
+    private fun migrateDeprecatedModel(provider: BrainProvider, rawModel: String): String {
+        val m = rawModel.trim()
+        return when (provider) {
+            BrainProvider.OPENROUTER ->
+                if (m == "meta-llama/llama-3.3-70b-instruct:free" || m == "qwen/qwen-2.5-72b-instruct:free") {
+                    provider.defaultModel
+                } else m
+            BrainProvider.GROQ ->
+                if (m == "mixtral-8x7b-32768") provider.defaultModel else m
+            BrainProvider.CEREBRAS ->
+                if (m == "llama-3.3-70b") provider.defaultModel else m
+            BrainProvider.GEMINI_API_KEY ->
+                if (m == "gemini-3-flash") provider.defaultModel else m
+            else -> m
+        }.ifEmpty { provider.defaultModel }
+    }
+
     private fun resolveActiveApiKey(provider: BrainProvider, profileId: String): String {
         val byProfile = readApiKeyForSlot(profileId)
         if (byProfile.isNotBlank()) return byProfile
@@ -202,7 +232,11 @@ class SecureBrainVault(context: Context) {
         val profileId = prefs.getString(K_PROFILE_ID, "default").orEmpty()
         val profileName = prefs.getString(K_PROFILE_NAME, provider.displayName) ?: provider.displayName
         val baseUrl = prefs.getString(K_BASE_URL, provider.defaultBaseUrl) ?: provider.defaultBaseUrl
-        val modelId = prefs.getString(K_MODEL_ID, provider.defaultModel) ?: provider.defaultModel
+        val storedModel = prefs.getString(K_MODEL_ID, provider.defaultModel) ?: provider.defaultModel
+        val modelId = migrateDeprecatedModel(provider, storedModel)
+        if (modelId != storedModel) {
+            prefs.edit().putString(K_MODEL_ID, modelId).apply()
+        }
         val sysPrompt = prefs.getString(K_SYS_PROMPT, "").orEmpty()
         val temp = prefs.getFloat(K_TEMP, 0.65f)
         val fallback = prefs.getBoolean(K_FALLBACK, true)
@@ -274,13 +308,13 @@ class SecureBrainVault(context: Context) {
     }
 
     private fun saveApiKeyForSlot(slot: String, rawKey: String) {
-        val encrypted = encryptValue(rawKey)
+        val encrypted = encryptValue(sanitizeApiKey(rawKey))
         prefs.edit().putString("enc_key_$slot", encrypted).apply()
     }
 
     private fun readApiKeyForSlot(slot: String): String {
         val stored = prefs.getString("enc_key_$slot", null) ?: return ""
-        return decryptValue(stored)
+        return sanitizeApiKey(decryptValue(stored))
     }
 
     private fun deleteApiKeyForSlot(slot: String) {
@@ -355,9 +389,18 @@ class SecureBrainVault(context: Context) {
     }
 
     private fun maskKey(raw: String): String {
-        val t = raw.trim()
+        val t = sanitizeApiKey(raw)
         if (t.isEmpty()) return ""
         if (t.length <= 8) return "••••••••"
         return "${t.take(5)}•••••${t.takeLast(4)}"
+    }
+
+    companion object {
+        fun sanitizeApiKey(raw: String): String =
+            raw.trim()
+                .removeSurrounding("\"")
+                .removeSurrounding("'")
+                .replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("[\\r\\n\\s]+"), "")
     }
 }

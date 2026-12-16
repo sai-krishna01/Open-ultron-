@@ -96,12 +96,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="latest-apk"
-          NOTES="OpenUltron v1.1.0 direct-install Android APK. Download OpenUltron-android.apk on your Android phone and tap to install. Includes safe Firebase pre-flight checks, Custom Brain Studio free API key presets (Groq, OpenRouter, NVIDIA NIM, Cerebras, Gemini), and voice stability fixes."
+          NOTES="OpenUltron v1.2.0 direct-install Android APK. Download OpenUltron-android.apk on your Android phone and tap to install. Adds native Gemini REST API support, live model auto-discovery across all free providers, inline Save & Use / Test & Connect actions, and automatic failover."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "OpenUltron Android APK v1.1.0 (Latest)" --notes "$NOTES" || true
+            gh release edit "$TAG" --title "OpenUltron Android APK v1.2.0 (Latest)" --notes "$NOTES" || true
             gh release upload "$TAG" OpenUltron-android.apk --clobber
           else
             gh release create "$TAG" OpenUltron-android.apk \
-              --title "OpenUltron Android APK v1.1.0 (Latest)" \
+              --title "OpenUltron Android APK v1.2.0 (Latest)" \
               --notes "$NOTES"
           fi

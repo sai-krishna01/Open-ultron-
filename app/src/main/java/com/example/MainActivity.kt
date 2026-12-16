@@ -296,6 +296,8 @@ private fun OpenUltronMainShell(viewModel: UltronViewModel) {
                             brainConfig = uiState.brainConfig,
                             isBuiltInFirebaseAvailable = uiState.isBuiltInFirebaseAvailable,
                             isTestingBrain = uiState.isTestingBrain,
+                            isFetchingModels = uiState.isFetchingModels,
+                            discoveredModels = uiState.discoveredModels,
                             testResult = uiState.brainTestResult,
                             onSelectProviderPreset = { viewModel.selectBrainProviderPreset(it) },
                             onApplyBrainConfig = { provider, name, url, model, sysPrompt, temp, fallback, key ->
@@ -307,8 +309,11 @@ private fun OpenUltronMainShell(viewModel: UltronViewModel) {
                             onActivateProfile = { viewModel.activateBrainProfile(it) },
                             onDeleteProfile = { viewModel.deleteBrainProfile(it) },
                             onClearApiKey = { viewModel.clearActiveBrainApiKey() },
-                            onTestConnection = { provider, url, model, key ->
-                                viewModel.testBrainConnection(provider, url, model, key)
+                            onDetectModels = { provider, url, key ->
+                                viewModel.detectLiveModels(provider, url, key)
+                            },
+                            onTestConnection = { provider, name, url, model, sysPrompt, temp, fallback, key ->
+                                viewModel.testBrainConnection(provider, name, url, model, sysPrompt, temp, fallback, key)
                             },
                             modifier = contentModifier
                         )

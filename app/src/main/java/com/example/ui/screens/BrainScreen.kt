@@ -93,6 +93,8 @@ fun BrainScreen(
     brainConfig: ActiveBrainConfig,
     isBuiltInFirebaseAvailable: Boolean,
     isTestingBrain: Boolean,
+    isFetchingModels: Boolean,
+    discoveredModels: List<String>,
     testResult: BrainTestResult?,
     onSelectProviderPreset: (BrainProvider) -> Unit,
     onApplyBrainConfig: (
@@ -117,10 +119,19 @@ fun BrainScreen(
     onActivateProfile: (CustomBrainProfile) -> Unit,
     onDeleteProfile: (String) -> Unit,
     onClearApiKey: () -> Unit,
-    onTestConnection: (
+    onDetectModels: (
         provider: BrainProvider,
         baseUrl: String,
+        apiKeyInput: String
+    ) -> Unit,
+    onTestConnection: (
+        provider: BrainProvider,
+        profileName: String,
+        baseUrl: String,
         modelId: String,
+        customSystemPrompt: String,
+        temperature: Float,
+        fallbackToBuiltIn: Boolean,
         apiKeyInput: String
     ) -> Unit,
     modifier: Modifier = Modifier
@@ -426,6 +437,85 @@ fun BrainScreen(
                             }
                         }
 
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Button(
+                                onClick = {
+                                    onApplyBrainConfig(
+                                        selectedProvider,
+                                        profileName,
+                                        baseUrl,
+                                        modelId,
+                                        systemPrompt,
+                                        temperature,
+                                        fallbackEnabled,
+                                        apiKeyDraft
+                                    )
+                                    apiKeyDraft = ""
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = accent.primary,
+                                    contentColor = accent.onPrimary
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("quick_apply_brain_button")
+                            ) {
+                                Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Save & Use")
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    onTestConnection(
+                                        selectedProvider,
+                                        profileName,
+                                        baseUrl,
+                                        modelId,
+                                        systemPrompt,
+                                        temperature,
+                                        fallbackEnabled,
+                                        apiKeyDraft
+                                    )
+                                },
+                                enabled = !isTestingBrain,
+                                border = BorderStroke(1.dp, accent.primary),
+                                modifier = Modifier.testTag("quick_test_brain_button")
+                            ) {
+                                if (isTestingBrain) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = accent.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                } else {
+                                    Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Test & Connect")
+                            }
+                        }
+
+                        if (testResult != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (testResult.success) StatusSuccessContainer else StatusDangerContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = testResult.message,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (testResult.success) StatusSuccess else StatusDanger,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(10.dp))
                         OutlinedTextField(
                             value = baseUrl,
@@ -441,20 +531,46 @@ fun BrainScreen(
                         )
 
                         Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = modelId,
-                            onValueChange = { modelId = it },
-                            label = { Text("Model ID") },
-                            placeholder = { Text(selectedProvider.defaultModel) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = brainFieldColors(accent.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("brain_model_id_input")
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = modelId,
+                                onValueChange = { modelId = it },
+                                label = { Text("Model ID") },
+                                placeholder = { Text(selectedProvider.defaultModel) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = brainFieldColors(accent.primary),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("brain_model_id_input")
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    onDetectModels(selectedProvider, baseUrl, apiKeyDraft)
+                                },
+                                enabled = !isFetchingModels,
+                                border = BorderStroke(1.dp, accent.primary),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                                modifier = Modifier.testTag("detect_models_button")
+                            ) {
+                                if (isFetchingModels) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = accent.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                } else {
+                                    Text("Detect", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
 
-                        if (selectedProvider.suggestedModels.isNotEmpty()) {
+                        val chipsToShow = (discoveredModels + selectedProvider.suggestedModels).distinct()
+                        if (chipsToShow.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -462,7 +578,7 @@ fun BrainScreen(
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState())
                             ) {
-                                selectedProvider.suggestedModels.forEach { suggested ->
+                                chipsToShow.forEach { suggested ->
                                     AssistChip(
                                         onClick = { modelId = suggested },
                                         label = { Text(suggested, style = MaterialTheme.typography.labelSmall) },
@@ -612,7 +728,16 @@ fun BrainScreen(
                         if (selectedProvider != BrainProvider.FIREBASE_GEMINI) {
                             OutlinedButton(
                                 onClick = {
-                                    onTestConnection(selectedProvider, baseUrl, modelId, apiKeyDraft)
+                                    onTestConnection(
+                                        selectedProvider,
+                                        profileName,
+                                        baseUrl,
+                                        modelId,
+                                        systemPrompt,
+                                        temperature,
+                                        fallbackEnabled,
+                                        apiKeyDraft
+                                    )
                                 },
                                 enabled = !isTestingBrain,
                                 border = BorderStroke(1.dp, accent.primary),

@@ -48,7 +48,8 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 
 data class BrainStreamResult(
     val text: String,
-    val modelUsed: String
+    val modelUsed: String,
+    val resolvedModelId: String? = null
 )
 
 /**

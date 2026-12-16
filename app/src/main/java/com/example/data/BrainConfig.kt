@@ -25,10 +25,11 @@ enum class BrainProvider(
         displayName = "NVIDIA NIM (Free)",
         shortBadge = "NVIDIA NIM",
         defaultBaseUrl = "https://integrate.api.nvidia.com/v1",
-        defaultModel = "nvidia/llama-3.1-nemotron-70b-instruct",
+        defaultModel = "meta/llama-3.3-70b-instruct",
         suggestedModels = listOf(
-            "nvidia/llama-3.1-nemotron-70b-instruct",
             "meta/llama-3.3-70b-instruct",
+            "meta/llama-3.1-8b-instruct",
+            "nvidia/llama-3.1-nemotron-70b-instruct",
             "qwen/qwen2.5-72b-instruct"
         ),
         keyPrefixHint = "nvapi-...",
@@ -39,15 +40,15 @@ enum class BrainProvider(
         displayName = "OpenRouter (:free)",
         shortBadge = "OPENROUTER",
         defaultBaseUrl = "https://openrouter.ai/api/v1",
-        defaultModel = "meta-llama/llama-3.3-70b-instruct:free",
+        defaultModel = "openrouter/free",
         suggestedModels = listOf(
-            "meta-llama/llama-3.3-70b-instruct:free",
+            "openrouter/free",
             "google/gemma-3-27b-it:free",
-            "deepseek/deepseek-r1:free",
-            "qwen/qwen-2.5-72b-instruct:free"
+            "meta-llama/llama-3.2-3b-instruct:free",
+            "qwen/qwen3-next-80b-a3b-instruct:free"
         ),
         keyPrefixHint = "sk-or-v1-...",
-        freeTierHint = "Create a free key at openrouter.ai/keys for :free models.",
+        freeTierHint = "Create a free key at openrouter.ai/keys (openrouter/free auto-picks active free models).",
         requiresApiKey = true
     ),
     GROQ(
@@ -58,7 +59,7 @@ enum class BrainProvider(
         suggestedModels = listOf(
             "llama-3.3-70b-versatile",
             "llama-3.1-8b-instant",
-            "mixtral-8x7b-32768"
+            "openai/gpt-oss-120b"
         ),
         keyPrefixHint = "gsk_...",
         freeTierHint = "Ultra-fast free tier key at console.groq.com/keys.",
@@ -68,8 +69,8 @@ enum class BrainProvider(
         displayName = "Cerebras (Free)",
         shortBadge = "CEREBRAS",
         defaultBaseUrl = "https://api.cerebras.ai/v1",
-        defaultModel = "llama-3.3-70b",
-        suggestedModels = listOf("llama-3.3-70b", "llama3.1-8b"),
+        defaultModel = "gpt-oss-120b",
+        suggestedModels = listOf("gpt-oss-120b", "qwen-3.8-27b", "llama3.1-8b"),
         keyPrefixHint = "csk-...",
         freeTierHint = "Free inference key at cloud.cerebras.ai.",
         requiresApiKey = true
@@ -78,8 +79,13 @@ enum class BrainProvider(
         displayName = "Gemini Custom Key",
         shortBadge = "GEMINI KEY",
         defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-        defaultModel = "gemini-3-flash",
-        suggestedModels = listOf("gemini-3-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"),
+        defaultModel = "gemini-3.8-flash",
+        suggestedModels = listOf(
+            "gemini-3.8-flash",
+            "gemini-3.1-flash-lite",
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-flash"
+        ),
         keyPrefixHint = "AIza...",
         freeTierHint = "Use your own Google AI Studio free key (aistudio.google.com).",
         requiresApiKey = true

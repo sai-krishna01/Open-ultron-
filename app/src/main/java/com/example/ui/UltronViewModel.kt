@@ -71,7 +71,9 @@ data class UltronUiState(
     val brainTestResult: BrainTestResult? = null,
     val showVoicePopupFallback: Boolean = false,
     val isBuiltInFirebaseAvailable: Boolean = true,
-    val suggestBrainSetup: Boolean = false
+    val suggestBrainSetup: Boolean = false,
+    val isFetchingModels: Boolean = false,
+    val discoveredModels: List<String> = emptyList()
 )
 
 class UltronViewModel(application: Application) : AndroidViewModel(application) {
@@ -101,6 +103,8 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
     private val _showVoicePopupFallback = MutableStateFlow(false)
     private val _isBuiltInFirebaseAvailable = MutableStateFlow(isFirebaseInitialized(appContext))
     private val _suggestBrainSetup = MutableStateFlow(false)
+    private val _isFetchingModels = MutableStateFlow(false)
+    private val _discoveredModels = MutableStateFlow<List<String>>(emptyList())
 
     private var activeCommandJob: Job? = null
     private var orbDemoJob: Job? = null
@@ -225,24 +229,29 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         val testResult: BrainTestResult?,
         val showVoicePopupFallback: Boolean,
         val isBuiltInFirebaseAvailable: Boolean,
-        val suggestBrainSetup: Boolean
+        val suggestBrainSetup: Boolean,
+        val isFetchingModels: Boolean,
+        val discoveredModels: List<String>
     )
 
     private val brainSignalsFlow = combine(
-        combine(brainVault.activeBrain, _isTestingBrain, _brainTestResult) { a, b, c ->
-            Triple(a, b, c)
+        combine(brainVault.activeBrain, _isTestingBrain, _brainTestResult, _isFetchingModels) { a, b, c, d ->
+            listOf(a, b, c, d)
         },
-        combine(_showVoicePopupFallback, _isBuiltInFirebaseAvailable, _suggestBrainSetup) { a, b, c ->
-            Triple(a, b, c)
+        combine(_showVoicePopupFallback, _isBuiltInFirebaseAvailable, _suggestBrainSetup, _discoveredModels) { a, b, c, d ->
+            listOf(a, b, c, d)
         }
     ) { first, second ->
+        @Suppress("UNCHECKED_CAST")
         BrainSignals(
-            config = first.first,
-            isTesting = first.second,
-            testResult = first.third,
-            showVoicePopupFallback = second.first,
-            isBuiltInFirebaseAvailable = second.second,
-            suggestBrainSetup = second.third
+            config = first[0] as ActiveBrainConfig,
+            isTesting = first[1] as Boolean,
+            testResult = first[2] as BrainTestResult?,
+            isFetchingModels = first[3] as Boolean,
+            showVoicePopupFallback = second[0] as Boolean,
+            isBuiltInFirebaseAvailable = second[1] as Boolean,
+            suggestBrainSetup = second[2] as Boolean,
+            discoveredModels = second[3] as List<String>
         )
     }
 
@@ -276,7 +285,9 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             brainTestResult = brainSignals.testResult,
             showVoicePopupFallback = brainSignals.showVoicePopupFallback,
             isBuiltInFirebaseAvailable = brainSignals.isBuiltInFirebaseAvailable,
-            suggestBrainSetup = brainSignals.suggestBrainSetup
+            suggestBrainSetup = brainSignals.suggestBrainSetup,
+            isFetchingModels = brainSignals.isFetchingModels,
+            discoveredModels = brainSignals.discoveredModels
         )
     }.stateIn(
         scope = viewModelScope,
@@ -644,6 +655,9 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
                 }
 
                 val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                streamResult.resolvedModelId?.let { resolved ->
+                    brainVault.updateModelIfActive(activeBrain.provider, resolved)
+                }
                 val finalClean = UltronSafetyGuard.cleanForSpeech(streamResult.text, settings.creatorName)
                 _streamingReply.value = ""
                 _activeToolLabel.value = ""
@@ -844,6 +858,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
     // Custom Brain Studio actions
     fun selectBrainProviderPreset(provider: BrainProvider) {
         _brainTestResult.value = null
+        _discoveredModels.value = emptyList()
         brainVault.selectProviderPreset(provider)
     }
 
@@ -866,7 +881,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             customSystemPrompt = customSystemPrompt,
             temperature = temperature,
             fallbackToBuiltIn = fallbackToBuiltIn,
-            newApiKey = apiKeyInput.takeIf { it.isNotBlank() }
+            newApiKey = SecureBrainVault.sanitizeApiKey(apiKeyInput).takeIf { it.isNotBlank() }
         )
         _suggestBrainSetup.value = false
         _errorMessage.value = null
@@ -899,8 +914,10 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             modelId = modelId,
             customSystemPrompt = customSystemPrompt,
             temperature = temperature,
-            apiKeyInput = apiKeyInput
+            apiKeyInput = SecureBrainVault.sanitizeApiKey(apiKeyInput)
         )
+        _suggestBrainSetup.value = false
+        _errorMessage.value = null
         _statusBanner.value = "Saved custom brain profile \"${saved.name}\"."
         viewModelScope.launch {
             repository.logAction(
@@ -914,7 +931,10 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
 
     fun activateBrainProfile(profile: CustomBrainProfile) {
         _brainTestResult.value = null
+        _discoveredModels.value = emptyList()
         brainVault.activateProfile(profile)
+        _suggestBrainSetup.value = false
+        _errorMessage.value = null
         _statusBanner.value = "Switched to custom brain \"${profile.name}\"."
     }
 
@@ -928,22 +948,84 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         _statusBanner.value = "Stored API key removed from device Keystore."
     }
 
-    fun testBrainConnection(
+    fun detectLiveModels(
         provider: BrainProvider,
         baseUrl: String,
+        apiKeyInput: String
+    ) {
+        viewModelScope.launch {
+            _isFetchingModels.value = true
+            val keyToUse = SecureBrainVault.sanitizeApiKey(apiKeyInput)
+                .ifEmpty { brainVault.getDecryptedActiveApiKey() }
+            val result = customBrainClient.fetchAvailableModels(provider, baseUrl.trim(), keyToUse)
+            _isFetchingModels.value = false
+            result.fold(
+                onSuccess = { models ->
+                    _discoveredModels.value = models
+                    _brainTestResult.value = if (models.isNotEmpty()) {
+                        BrainTestResult(
+                            success = true,
+                            message = "Detected ${models.size} live model(s) for ${provider.shortBadge}. Tap any chip below to select.",
+                            latencyMs = 0L
+                        )
+                    } else {
+                        BrainTestResult(
+                            success = false,
+                            message = "Key accepted, but no chat models were returned by ${provider.shortBadge}.",
+                            latencyMs = 0L
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _brainTestResult.value = BrainTestResult(
+                        success = false,
+                        message = err.localizedMessage ?: "Failed to list live models.",
+                        latencyMs = 0L
+                    )
+                }
+            )
+        }
+    }
+
+    fun testBrainConnection(
+        provider: BrainProvider,
+        profileName: String,
+        baseUrl: String,
         modelId: String,
+        customSystemPrompt: String,
+        temperature: Float,
+        fallbackToBuiltIn: Boolean,
         apiKeyInput: String
     ) {
         viewModelScope.launch {
             _isTestingBrain.value = true
             _brainTestResult.value = null
-            val keyToUse = apiKeyInput.trim().ifEmpty { brainVault.getDecryptedActiveApiKey() }
+            val keyToUse = SecureBrainVault.sanitizeApiKey(apiKeyInput)
+                .ifEmpty { brainVault.getDecryptedActiveApiKey() }
             val probeConfig = brainVault.activeBrain.value.copy(
                 provider = provider,
                 baseUrl = baseUrl.trim(),
                 modelId = modelId.trim().ifEmpty { provider.defaultModel }
             )
             val result = customBrainClient.testConnection(probeConfig, keyToUse)
+            if (result.success) {
+                val workingModel = result.resolvedModel?.takeIf { it.isNotBlank() }
+                    ?: modelId.trim().ifEmpty { provider.defaultModel }
+                brainVault.updateActiveBrain(
+                    provider = provider,
+                    profileName = profileName,
+                    baseUrl = baseUrl,
+                    modelId = workingModel,
+                    customSystemPrompt = customSystemPrompt,
+                    temperature = temperature,
+                    fallbackToBuiltIn = fallbackToBuiltIn,
+                    newApiKey = keyToUse.takeIf { it.isNotBlank() }
+                )
+                _suggestBrainSetup.value = false
+                _errorMessage.value = null
+                _orbState.value = if (_pendingApproval.value != null) OrbState.APPROVAL_PENDING else OrbState.IDLE
+                _statusBanner.value = "${provider.shortBadge} connected & active ($workingModel)."
+            }
             _brainTestResult.value = result
             _isTestingBrain.value = false
             repository.logAction(

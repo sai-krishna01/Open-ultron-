@@ -1,6 +1,6 @@
-# OpenUltron for Android (v1.1.0)
+# OpenUltron for Android (v1.2.0)
 
-Native Android voice AI assistant inspired by [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), featuring a live animated Neural Orb HUD, hands-free voice pipeline with system voice popup fallback, sub-second local fast-path commands, on-device privacy redaction, approval-gated actions, local Room memory, Built-in Gemini (Firebase AI Logic), and a **Custom Brain Studio** for free third-party API keys.
+Native Android voice AI assistant inspired by [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), featuring a live animated Neural Orb HUD, hands-free voice pipeline with system voice popup fallback, sub-second local fast-path commands, on-device privacy redaction, approval-gated actions, local Room memory, Built-in Gemini (Firebase AI Logic), and a **Custom Brain Studio** with native Gemini REST + live model auto-discovery for free third-party API keys.
 
 ## Download Installable APK from GitHub
 
@@ -20,11 +20,11 @@ You can also export the APK immediately inside AI Studio via **Settings / Export
 Open the **Brain** tab inside the app (or tap the active brain badge in the HUD header) to switch between:
 
 - **Built-in Gemini** — Keyless via Firebase AI Logic (`gemini-4-hydrogen` with `gemini-3.5-flash-lite` failover)
-- **NVIDIA NIM (Free)** — `nvapi-...` key from `build.nvidia.com`
-- **OpenRouter (`:free` models)** — `sk-or-v1-...` key from `openrouter.ai/keys`
+- **Gemini Custom Key** — Native Gemini REST API (`gemini-3.8-flash`, `gemini-3.1-flash-lite`, `gemini-2.5-flash-lite`, plus live model auto-discovery)
+- **OpenRouter (`openrouter/free`)** — Auto-router across active free models (`sk-or-v1-...` key from `openrouter.ai/keys`)
 - **Groq Cloud (Free)** — `gsk_...` key from `console.groq.com/keys`
-- **Cerebras (Free)** — `csk-...` key from `cloud.cerebras.ai`
-- **Gemini Custom Key** — OpenAI-compatible Gemini endpoint (`gemini-3-flash`, `gemini-2.5-flash`) with your own key
+- **Cerebras (Free)** — `csk-...` key from `cloud.cerebras.ai` (`gpt-oss-120b`, `qwen-3.8-27b`)
+- **NVIDIA NIM (Free)** — `nvapi-...` key from `build.nvidia.com`
 - **Custom / Local Ollama** — Any OpenAI-compatible server or local Ollama instance
 
 All user-entered keys are encrypted on-device with AES-256 via Android Keystore.
